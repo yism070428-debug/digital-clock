@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>ESP8266 Smart Watch</title>
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      font-family: Inter, Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+      color-scheme: dark;
+      --bg: #0b1220;
+      --panel: #121d30;
+      --panel-2: #18263c;
+      --text: #edf3ff;
+      --muted: #9aabc4;
+      --line: #2a3a53;
+      --accent: #70a5ff;
+      --accent-strong: #4285f4;
+      --danger: #ff7777;
+      --good: #4cd49a;
+      --shadow: 0 16px 42px #02061755;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f2f5fa;
+      --panel: #ffffff;
+      --panel-2: #f6f8fc;
+      --text: #172338;
+      --muted: #63738c;
+      --line: #dce4ef;
+      --accent: #316fdb;
+      --accent-strong: #245fc4;
+      --danger: #c83737;
+      --good: #16875a;
+      --shadow: 0 12px 32px #1e345018;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 10% 0%, #3979c822, transparent 38rem),
+        var(--bg);
+      color: var(--text);
+    }
+    button, input, select { font: inherit; }
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 11px 15px;
+      background: var(--accent-strong);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform .15s ease, filter .15s ease;
+    }
+    button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    button:disabled { cursor: not-allowed; opacity: .55; transform: none; }
+    button.secondary {
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+    }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 11px 12px;
+      color: var(--text);
+      background: var(--panel-2);
+    }
+    input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent-strong); }
+    .shell { max-width: 1060px; margin: auto; padding: 26px 18px 48px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); letter-spacing: -.04em; }
+    h2 { margin: 0 0 18px; font-size: 1.08rem; }
+    p { line-height: 1.55; }
+    .subtitle, .muted, .hint { color: var(--muted); }
+    .subtitle { margin: 6px 0 0; font-size: .94rem; }
+    .icon-button {
+      min-width: 44px;
+      padding: 10px 12px;
+      color: var(--text);
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 22px;
+      background: color-mix(in srgb, var(--panel) 95%, transparent);
+      box-shadow: var(--shadow);
+    }
+    .login-card { max-width: 460px; margin: 7vh auto; }
+    .login-grid, .control-grid { display: grid; gap: 14px; }
+    .login-grid label, .field-label { display: grid; gap: 7px; color: var(--muted); font-size: .91rem; }
+    .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border-radius: 999px;
+      padding: 7px 11px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: .88rem;
+      font-weight: 700;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .badge.online { color: var(--good); }
+    .badge.online .dot { background: var(--good); box-shadow: 0 0 12px color-mix(in srgb, var(--good) 65%, transparent); }
+    .badge.offline { color: var(--danger); }
+    .badge.offline .dot { background: var(--danger); }
+    .topline { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .wide { grid-column: 1 / -1; }
+    .metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+    .metric { padding: 15px; border-radius: 14px; background: var(--panel-2); min-width: 0; }
+    .metric-label { color: var(--muted); font-size: .85rem; }
+    .metric-value { display: block; margin-top: 5px; font-size: clamp(1.2rem, 4vw, 1.7rem); font-weight: 750; overflow-wrap: anywhere; }
+    .field-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .field-row + .field-row { margin-top: 17px; }
+    .field-row label { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+    .alarm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+    .alarm-add-row { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 10px; align-items: end; margin-top: 16px; }
+    .alarm-list { display: grid; gap: 10px; margin-top: 16px; }
+    .alarm-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 15px;
+      border-radius: 14px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      transition: opacity .2s ease;
+    }
+    .alarm-item.off { opacity: .58; }
+    .alarm-info { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .alarm-time-text { font-size: 1.45rem; font-weight: 750; letter-spacing: -.02em; }
+    .alarm-mode-badge {
+      font-size: .78rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      color: var(--accent);
+    }
+    .alarm-actions { display: flex; align-items: center; gap: 10px; }
+    .switch { position: relative; display: inline-block; width: 48px; height: 28px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      cursor: pointer;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--muted) 35%, transparent);
+      transition: background .2s ease;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: white;
+      transition: transform .2s ease;
+    }
+    .switch input:checked + .slider { background: var(--good); }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+    .delete-btn {
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: .84rem;
+      background: color-mix(in srgb, var(--danger) 16%, transparent);
+      color: var(--danger);
+      border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+    }
+    .button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .direction-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .direction-button { min-height: 78px; text-align: left; }
+    .direction-button small { display: block; margin-top: 5px; font-weight: 500; opacity: .82; }
+    .direction-button.selected { outline: 2px solid var(--accent); background: var(--accent-strong); }
+    .notice { min-height: 1.5em; margin: 14px 0 0; color: var(--muted); font-size: .92rem; }
+    .notice.error { color: var(--danger); }
+    .notice.success { color: var(--good); }
+    .footer { margin-top: 20px; text-align: center; color: var(--muted); font-size: .82rem; }
+    [hidden] { display: none !important; }
+    @media (max-width: 700px) {
+      .shell { padding: 20px 14px 36px; }
+      .grid { grid-template-columns: 1fr; }
+      .wide { grid-column: auto; }
+      .card { padding: 18px; border-radius: 17px; }
+    }
+    @media (max-width: 420px) {
+      .metric-grid { grid-template-columns: 1fr; }
+      .alarm-grid, .direction-list { grid-template-columns: 1fr; }
+      header { align-items: flex-start; }
+      .subtitle { max-width: 250px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <h1>ESP8266 Smart Watch</h1>
+        <p class="subtitle">어디서든 시계 상태를 확인하고 기능을 제어하세요.</p>
+      </div>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="테마 전환">☼</button>
+    </header>
+
+    <section id="login" class="card login-card">
+      <h2>기기 연결</h2>
+      <p class="muted">기기에 등록된 고유 ID와 접속 PIN을 입력하세요.</p>
+      <form id="connect-form" class="login-grid">
+        <label>기기 ID
+          <input id="device-id" autocomplete="username" required maxlength="80"
+                 placeholder="lsm1234">
+        </label>
+        <label>접속 PIN
+          <input id="pin" type="password" inputmode="numeric" autocomplete="current-password"
+                 required maxlength="64">
+        </label>
+        <button type="submit">안전하게 연결</button>
+      </form>
+      <p id="login-message" class="notice" role="status"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="topline">
+        <div class="status-row">
+          <span id="online-badge" class="badge"><span class="dot"></span><span id="online-text">확인 중</span></span>
+          <span id="device-label" class="badge">기기</span>
+        </div>
+        <button id="disconnect" class="secondary" type="button">연결 해제</button>
+      </div>
+
+      <div class="grid" style="margin-top:16px">
+        <section class="card wide">
+          <h2>기기 상태</h2>
+          <div class="metric-grid">
+            <div class="metric"><span class="metric-label">현재 시각</span><strong id="time" class="metric-value">--:--:--</strong></div>
+            <div class="metric"><span class="metric-label">온도</span><strong id="temperature" class="metric-value">-- °C</strong></div>
+            <div class="metric"><span class="metric-label">습도</span><strong id="humidity" class="metric-value">-- %</strong></div>
+          </div>
+          <p id="last-updated" class="hint">상태를 불러오는 중입니다.</p>
+        </section>
+
+        <section class="card">
+          <h2>부저 및 알람</h2>
+          <div class="field-row">
+            <label for="hourly">매시 정각 알림</label>
+            <label class="switch">
+              <input id="hourly" type="checkbox">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="alarm-add-row">
+            <label class="field-label">알람 시각
+              <input id="new-alarm-time" type="time" value="07:00">
+            </label>
+            <label class="field-label">반복
+              <select id="new-alarm-repeat">
+                <option value="daily">매일</option>
+                <option value="once">한 번</option>
+              </select>
+            </label>
+            <button id="add-alarm" type="button">+ 추가</button>
+          </div>
+          <div id="alarm-list" class="alarm-list"></div>
+          <div class="button-row">
+            <button id="test-buzzer" class="secondary" type="button">부저 1회 테스트</button>
+            <button id="test-buzzer-alarm" class="secondary" type="button">알람음 테스트 (3회)</button>
+            <button id="test-buzzer-long" class="secondary" type="button">긴 소리 테스트 (1초)</button>
+          </div>
+          <p id="alarm-summary" class="hint" style="margin-top:12px">저장된 알람 정보를 불러오는 중입니다.</p>
+        </section>
+
+        <section class="card">
+          <h2>LCD 표시 모드</h2>
+          <label class="field-label" for="display-mode">표시 모드
+            <select id="display-mode">
+              <option value="0">모드 1 · 시계 + 온습도</option>
+              <option value="1">모드 2 · 시계 + 월계역 도착 정보</option>
+              <option value="2">모드 3 · 5초 자동 순환</option>
+            </select>
+          </label>
+          <p class="hint">모드와 방향은 기기 메모리에 저장됩니다.</p>
+        </section>
+
+        <section class="card wide">
+          <h2>월계역 1호선 방면</h2>
+          <div class="direction-list">
+            <button class="direction-button secondary" type="button" data-direction="0">
+              상행
+              <small>의정부 · 동두천 · 소요산 방면</small>
+            </button>
+            <button class="direction-button secondary" type="button" data-direction="1">
+              하행
+              <small>광운대 · 청량리 · 인천 · 서동탄 방면</small>
+            </button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>시간대별 자동 방면 전환</h2>
+          <div class="field-row">
+            <label for="auto-switch-enabled">자동 전환 사용</label>
+            <label class="switch">
+              <input id="auto-switch-enabled" type="checkbox">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="alarm-grid">
+            <label class="field-label">시작 시각
+              <input id="auto-start" type="time" value="08:00">
+            </label>
+            <label class="field-label">종료 시각
+              <input id="auto-end" type="time" value="09:00">
+            </label>
+            <label class="field-label">적용 요일
+              <select id="auto-weekdays">
+                <option value="1">평일 (월~금)</option>
+                <option value="0">매일</option>
+              </select>
+            </label>
+            <label class="field-label">우선 방면
+              <select id="auto-direction">
+                <option value="0">상행 (의정부·동두천)</option>
+                <option value="1">하행 (광운대·청량리·인천)</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="save-auto-switch" type="button">자동 전환 저장</button>
+          </div>
+          <p id="auto-status" class="hint" style="margin-top:12px">자동 전환 설정을 불러오는 중입니다.</p>
+        </section>
+
+        <section class="card">
+          <h2>외출 열차 접근 부저 알림</h2>
+          <div class="field-row">
+            <label for="train-alert-enabled">열차 접근 출발 알림</label>
+            <label class="switch">
+              <input id="train-alert-enabled" type="checkbox">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div style="margin-top:16px">
+            <label class="field-label" for="train-alert-threshold">알림 기준
+              <select id="train-alert-threshold">
+                <option value="1">전역 진입/도착 (1전역 이내 · 2분 이하)</option>
+                <option value="2">2전역 이내 (4분 이하)</option>
+                <option value="3">3전역 이내 (6분 이하)</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="save-train-alert" type="button">출발 알림 저장</button>
+          </div>
+          <p id="train-alert-status" class="hint" style="margin-top:12px">열차 접근 시 부저가 3회 울리며, 같은 열차는 3분간 중복 알림이 울리지 않습니다.</p>
+        </section>
+      </div>
+      <section class="card" style="margin-top:16px">
+        <h2>Wi-Fi 연결 및 네트워크 · OTA</h2>
+        <div class="metric-grid" style="margin-top:0">
+          <div class="metric"><span class="metric-label">연결 상태</span><strong id="wifi-state" class="metric-value" style="font-size:1.05rem">--</strong></div>
+          <div class="metric"><span class="metric-label">보드 IP</span><strong id="device-ip" class="metric-value" style="font-size:1.05rem">--</strong></div>
+          <div class="metric"><span class="metric-label">OTA 호스트</span><strong id="ota-host" class="metric-value" style="font-size:1.05rem">esp8266-watch.local</strong></div>
+        </div>
+        <div class="alarm-grid">
+          <label class="field-label">연결할 와이파이 이름 (SSID)
+            <input id="wifi-ssid-input" type="text" placeholder="예: MyHome_2.4G">
+          </label>
+          <label class="field-label">비밀번호
+            <input id="wifi-pass-input" type="password" placeholder="와이파이 비밀번호">
+          </label>
+        </div>
+        <div class="button-row">
+          <button id="wifi-connect" type="button">연결 및 저장</button>
+          <button id="wifi-save" class="secondary" type="button">저장만</button>
+          <button id="wifi-disconnect" class="delete-btn" type="button">연결 취소</button>
+        </div>
+        <div id="wifi-list" class="alarm-list" style="margin-top:16px"></div>
+        <p class="hint" style="margin-top:10px">최대 3개의 Wi-Fi가 기기에 저장되며, 부팅 시 저장된 Wi-Fi를 순서대로 자동 연결합니다. 연결을 취소하면 <b>ESP8266-Watch-Setup</b> AP 모드가 열립니다.</p>
+      </section>
+      <p id="message" class="notice" role="status"></p>
+      <p class="footer">명령은 암호화된 연결을 통해 클라우드 릴레이로 전달됩니다.</p>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const MQTT_WSS_URL = "wss://broker.emqx.io:8084/mqtt";
+    const TOPIC_PREFIX = "esp8266-watch";
+    const modeNames = ["시계 + 온습도", "시계 + 월계역 도착 정보", "5초 자동 순환"];
+
+    let client = null;
+    let currentDeviceId = "";
+    let currentPin = "";
+    let deviceOnline = false;
+    let lastStatusAt = 0;
+    let pendingAuthResolve = null;
+    let pendingAckResolve = null;
+    let statusWatchTimer = null;
+
+    function showMessage(text, kind = "") {
+      const target = $("message");
+      target.textContent = text;
+      target.className = `notice ${kind}`;
+    }
+
+    function setOnline(online) {
+      deviceOnline = online;
+      $("online-badge").classList.toggle("online", online);
+      $("online-badge").classList.toggle("offline", !online);
+      $("online-text").textContent = online ? "온라인" : "오프라인";
+    }
+
+    function renderAlarmList(alarms) {
+      const container = $("alarm-list");
+      container.innerHTML = "";
+      if (!Array.isArray(alarms) || alarms.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "hint";
+        empty.style.margin = "4px 0 0";
+        empty.textContent = "등록된 알람이 없습니다. 위에서 시간을 고르고 + 추가를 누르세요.";
+        container.appendChild(empty);
+        return;
+      }
+
+      alarms.forEach((alarm, index) => {
+        const row = document.createElement("div");
+        row.className = `alarm-item${alarm.enabled ? "" : " off"}`;
+
+        const info = document.createElement("div");
+        info.className = "alarm-info";
+
+        const timeText = document.createElement("span");
+        timeText.className = "alarm-time-text";
+        const hh = String(alarm.hour ?? 7).padStart(2, "0");
+        const mm = String(alarm.minute ?? 0).padStart(2, "0");
+        timeText.textContent = `${hh}:${mm}`;
+
+        const badge = document.createElement("span");
+        badge.className = "alarm-mode-badge";
+        badge.textContent = alarm.mode === "once" ? "한 번" : "매일";
+
+        info.append(timeText, badge);
+
+        const actions = document.createElement("div");
+        actions.className = "alarm-actions";
+
+        const toggleLabel = document.createElement("label");
+        toggleLabel.className = "switch";
+        const toggleInput = document.createElement("input");
+        toggleInput.type = "checkbox";
+        toggleInput.checked = alarm.enabled === true;
+        toggleInput.addEventListener("change", (event) => {
+          const nowText = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+          localStorage.setItem("watch-alarm-saved-at", nowText);
+          sendCommand(
+            { action: "alarm-toggle", index, enabled: event.target.checked },
+            `${hh}:${mm} 알람을 ${event.target.checked ? "활성화" : "비활성화"}했습니다.`,
+          );
+        });
+        const slider = document.createElement("span");
+        slider.className = "slider";
+        toggleLabel.append(toggleInput, slider);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "delete-btn";
+        delBtn.textContent = "삭제";
+        delBtn.addEventListener("click", () => {
+          const nowText = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+          localStorage.setItem("watch-alarm-saved-at", nowText);
+          sendCommand({ action: "alarm-delete", index }, `${hh}:${mm} 알람을 삭제했습니다.`);
+        });
+
+        actions.append(toggleLabel, delBtn);
+        row.append(info, actions);
+        container.appendChild(row);
+      });
+    }
+
+    function updateAlarmSummary(data) {
+      const alarms = Array.isArray(data.alarms) ? data.alarms : [];
+      const activeCount = alarms.filter((a) => a.enabled).length;
+      const hourlyState = data.hourlyEnabled ? "켜짐" : "꺼짐";
+      const savedAt = localStorage.getItem("watch-alarm-saved-at");
+      const savedText = savedAt ? ` · 마지막 변경: ${savedAt}` : "";
+      $("alarm-summary").textContent =
+        `등록된 알람: ${alarms.length}/5개 (활성 ${activeCount}개) · 정각 알림: ${hourlyState}${savedText}`;
+    }
+
+    function renderWifiList(savedWifi, activeSsid) {
+      const container = $("wifi-list");
+      container.innerHTML = "";
+      if (!Array.isArray(savedWifi) || savedWifi.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "hint";
+        empty.style.margin = "4px 0 0";
+        empty.textContent = "저장된 와이파이가 없습니다.";
+        container.appendChild(empty);
+        return;
+      }
+
+      savedWifi.forEach((ssid, index) => {
+        const row = document.createElement("div");
+        row.className = "alarm-item";
+
+        const info = document.createElement("div");
+        info.className = "alarm-info";
+
+        const name = document.createElement("strong");
+        name.textContent = ssid;
+        info.appendChild(name);
+
+        if (activeSsid && ssid === activeSsid) {
+          const badge = document.createElement("span");
+          badge.className = "alarm-mode-badge";
+          badge.textContent = "현재 연결됨";
+          info.appendChild(badge);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "alarm-actions";
+
+        const useBtn = document.createElement("button");
+        useBtn.type = "button";
+        useBtn.className = "secondary";
+        useBtn.style.padding = "7px 11px";
+        useBtn.style.fontSize = ".84rem";
+        useBtn.textContent = "연결";
+        useBtn.addEventListener("click", () => {
+          sendCommand({ action: "wifi-use", index }, `${ssid} 와이파이로 연결을 전환합니다.`);
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "delete-btn";
+        delBtn.textContent = "삭제";
+        delBtn.addEventListener("click", () => {
+          sendCommand({ action: "wifi-delete", index }, `${ssid} 와이파이를 저장 목록에서 삭제했습니다.`);
+        });
+
+        actions.append(useBtn, delBtn);
+        row.append(info, actions);
+        container.appendChild(row);
+      });
+    }
+
+    let commuteFormInitialized = false;
+    let commuteDirty = false;
+    let alertFormInitialized = false;
+    let alertDirty = false;
+
+    function displayStatus(data) {
+      lastStatusAt = Date.now();
+      setOnline(data.online !== false);
+      $("time").textContent = data.time || "--:--:--";
+      $("temperature").textContent =
+        Number.isFinite(Number(data.temperature)) ? `${Number(data.temperature).toFixed(1)} °C` : "-- °C";
+      $("humidity").textContent =
+        Number.isFinite(Number(data.humidity)) ? `${Math.round(Number(data.humidity))} %` : "-- %";
+      $("display-mode").value = String(data.displayMode ?? 2);
+      $("hourly").checked = data.hourlyEnabled === true;
+      renderAlarmList(data.alarms || []);
+      updateAlarmSummary(data);
+
+      if (!commuteFormInitialized || !commuteDirty) {
+        $("auto-switch-enabled").checked = data.autoSwitchEnabled === true;
+        $("auto-start").value = data.autoStart || "08:00";
+        $("auto-end").value = data.autoEnd || "09:00";
+        $("auto-weekdays").value = data.weekdaysOnly === false ? "0" : "1";
+        $("auto-direction").value = String(data.autoDirection ?? 1);
+        commuteFormInitialized = true;
+      }
+      const autoDirText = Number(data.autoDirection) === 0 ? "상행" : "하행";
+      const autoDayText = data.weekdaysOnly === false ? "매일" : "평일";
+      const autoStateText = data.autoSwitchEnabled
+        ? (data.autoActive ? "동작 중 (지하철 자동 표시)" : "대기 중")
+        : "꺼짐";
+      $("auto-status").textContent =
+        `상태: ${autoStateText} · ${autoDayText} ${data.autoStart || "08:00"}~${data.autoEnd || "09:00"} (${autoDirText})`;
+
+      if (!alertFormInitialized || !alertDirty) {
+        $("train-alert-enabled").checked = data.trainAlertEnabled === true;
+        $("train-alert-threshold").value = String(data.alertThreshold ?? 1);
+        alertFormInitialized = true;
+      }
+      const thresholdLabels = { 1: "전역 진입/도착 (1전역 이내)", 2: "2전역 이내", 3: "3전역 이내" };
+      $("train-alert-status").textContent = data.trainAlertEnabled
+        ? `켜짐 · 기준: ${thresholdLabels[data.alertThreshold] || thresholdLabels[1]} (동일 열차 3분 쿨다운)`
+        : "꺼짐 · 열차 접근 시 부저가 3회 울리며, 동일 열차 중복 알림을 방지합니다.";
+
+      $("last-updated").textContent =
+        `표시 모드: ${modeNames[data.displayMode] || modeNames[2]} · 갱신 ${new Date().toLocaleTimeString("ko-KR")}`;
+      $("wifi-state").textContent = data.wifiConnected === false
+        ? "연결 안 됨"
+        : (data.wifiSsid ? `연결됨 (${data.wifiSsid})` : "연결됨");
+      $("device-ip").textContent = data.ip || "--";
+      $("ota-host").textContent = data.otaHost || "esp8266-watch.local";
+      renderWifiList(data.savedWifi || [], data.wifiSsid || "");
+      document.querySelectorAll("[data-direction]").forEach((button) => {
+        button.classList.toggle("selected", Number(button.dataset.direction) === Number(data.subwayDirection));
+      });
+    }
+
+    function disconnect(messageText = "연결을 해제했습니다.", isError = false) {
+      if (statusWatchTimer) {
+        clearInterval(statusWatchTimer);
+        statusWatchTimer = null;
+      }
+      if (client) {
+        try { client.end(true); } catch {}
+        client = null;
+      }
+      pendingAuthResolve = null;
+      pendingAckResolve = null;
+      sessionStorage.removeItem("watch-device-id");
+      sessionStorage.removeItem("watch-device-pin");
+      $("dashboard").hidden = true;
+      $("login").hidden = false;
+      $("login-message").textContent = messageText;
+      $("login-message").className = isError ? "notice error" : "notice";
+    }
+
+    function sendCommand(body, successText) {
+      if (!client || !client.connected) {
+        showMessage("MQTT 클라우드 브로커와 연결되어 있지 않습니다.", "error");
+        return;
+      }
+      if (!deviceOnline) {
+        showMessage("ESP8266 기기가 현재 오프라인 상태입니다.", "error");
+        return;
+      }
+      const topic = `${TOPIC_PREFIX}/${currentDeviceId}/control`;
+      const payload = JSON.stringify({ pin: currentPin, ...body });
+      showMessage("명령을 전송 중입니다...", "");
+
+      const ackPromise = new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          if (pendingAckResolve === resolve) pendingAckResolve = null;
+          resolve({ ok: false, error: "기기 응답 시간이 초과되었습니다." });
+        }, 5000);
+        pendingAckResolve = (ack) => {
+          clearTimeout(timer);
+          resolve(ack);
+        };
+      });
+
+      client.publish(topic, payload, { qos: 0 }, async (err) => {
+        if (err) {
+          showMessage("명령 전송에 실패했습니다.", "error");
+          return;
+        }
+        const ack = await ackPromise;
+        if (ack.ok) {
+          showMessage(successText, "success");
+        } else {
+          showMessage(ack.error || "명령 처리에 실패했습니다.", "error");
+          if (ack.error && ack.error.includes("PIN")) {
+            disconnect(ack.error, true);
+          }
+        }
+      });
+    }
+
+    async function connect(deviceId, pin) {
+      if (typeof mqtt === "undefined") {
+        $("login-message").textContent = "MQTT 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.";
+        $("login-message").className = "notice error";
+        return;
+      }
+      if (!deviceId || !pin) return;
+
+      if (client) {
+        try { client.end(true); } catch {}
+      }
+
+      currentDeviceId = deviceId;
+      currentPin = pin;
+      deviceOnline = false;
+      lastStatusAt = 0;
+
+      const statusTopic = `${TOPIC_PREFIX}/${deviceId}/status`;
+      const lwtTopic = `${TOPIC_PREFIX}/${deviceId}/lwt`;
+      const ackTopic = `${TOPIC_PREFIX}/${deviceId}/ack`;
+      const controlTopic = `${TOPIC_PREFIX}/${deviceId}/control`;
+
+      client = mqtt.connect(MQTT_WSS_URL, {
+        clientId: `watch-web-${Math.random().toString(16).slice(2, 10)}`,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 4000,
+      });
+
+      const authResult = await new Promise((resolve) => {
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(authTimeout);
+          pendingAuthResolve = null;
+          resolve(result);
+        };
+        const authTimeout = setTimeout(() => {
+          finish({ ok: true, offline: true });
+        }, 3000);
+
+        pendingAuthResolve = (ack) => {
+          finish(ack);
+        };
+
+        client.on("connect", () => {
+          client.subscribe([statusTopic, lwtTopic, ackTopic], (err) => {
+            if (err) {
+              finish({ ok: false, error: "토픽 구독에 실패했습니다." });
+              return;
+            }
+            client.publish(controlTopic, JSON.stringify({ pin, action: "auth" }));
+          });
+        });
+
+        client.on("error", () => {
+          finish({ ok: false, error: "클라우드 MQTT 브로커에 연결하지 못했습니다." });
+        });
+
+        client.on("message", (topic, message) => {
+          const text = message.toString();
+          if (topic === lwtTopic) {
+            const isOnline = text.trim() === "online";
+            setOnline(isOnline);
+            if (!isOnline && !settled) {
+              finish({ ok: true, offline: true });
+            }
+            return;
+          }
+          let data;
+          try {
+            data = JSON.parse(text);
+          } catch {
+            return;
+          }
+          if (topic === statusTopic) {
+            displayStatus(data);
+          } else if (topic === ackTopic) {
+            if (data.action === "auth" && pendingAuthResolve) {
+              pendingAuthResolve(data);
+            } else if (pendingAckResolve) {
+              const resolver = pendingAckResolve;
+              pendingAckResolve = null;
+              resolver(data);
+            }
+          }
+        });
+      });
+
+      if (!authResult.ok) {
+        disconnect(authResult.error || "인증에 실패했습니다.", true);
+        return;
+      }
+
+      sessionStorage.setItem("watch-device-id", deviceId);
+      sessionStorage.setItem("watch-device-pin", pin);
+      $("login").hidden = true;
+      $("dashboard").hidden = false;
+      $("device-label").textContent = deviceId;
+      $("login-message").textContent = "";
+
+      if (authResult.offline && !deviceOnline) {
+        setOnline(false);
+        $("last-updated").textContent = "기기가 오프라인이거나 아직 상태를 보내지 않았습니다.";
+      }
+
+      if (statusWatchTimer) clearInterval(statusWatchTimer);
+      statusWatchTimer = setInterval(() => {
+        if (lastStatusAt > 0 && Date.now() - lastStatusAt > 12000) {
+          setOnline(false);
+        }
+      }, 3000);
+    }
+
+    $("connect-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      $("login-message").textContent = "클라우드 MQTT 브로커에 연결 중입니다...";
+      $("login-message").className = "notice";
+      connect($("device-id").value.trim(), $("pin").value);
+    });
+    $("disconnect").addEventListener("click", () => disconnect());
+    $("hourly").addEventListener("change", (event) => {
+      const nowText = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+      localStorage.setItem("watch-alarm-saved-at", nowText);
+      sendCommand({ action: "hourly", enabled: event.target.checked }, "정각 알림 설정을 변경했습니다.");
+    });
+    $("display-mode").addEventListener("change", (event) => {
+      sendCommand({ action: "display-mode", value: Number(event.target.value) }, "LCD 표시 모드를 변경했습니다.");
+    });
+    $("add-alarm").addEventListener("click", () => {
+      const timeVal = $("new-alarm-time").value;
+      if (!timeVal) {
+        showMessage("알람 시각을 선택해 주세요.", "error");
+        return;
+      }
+      const nowText = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+      localStorage.setItem("watch-alarm-saved-at", nowText);
+      sendCommand({
+        action: "alarm-add",
+        time: timeVal,
+        repeat: $("new-alarm-repeat").value,
+      }, `${timeVal} 알람을 추가했습니다.`);
+    });
+    $("test-buzzer").addEventListener("click", () => {
+      sendCommand({ action: "buzzer", mode: "short" }, "부저 1회 테스트를 울렸습니다.");
+    });
+    $("test-buzzer-alarm").addEventListener("click", () => {
+      sendCommand({ action: "buzzer", mode: "alarm" }, "알람음(3회) 테스트를 울렸습니다.");
+    });
+    $("test-buzzer-long").addEventListener("click", () => {
+      sendCommand({ action: "buzzer", mode: "long" }, "부저 긴 소리(1초) 테스트를 울렸습니다.");
+    });
+    document.querySelectorAll("[data-direction]").forEach((button) => {
+      button.addEventListener("click", () => {
+        sendCommand(
+          { action: "subway-direction", value: Number(button.dataset.direction) },
+          `${button.textContent.trim().split("\n")[0]} 방면으로 변경했습니다.`,
+        );
+      });
+    });
+
+    ["auto-switch-enabled", "auto-start", "auto-end", "auto-weekdays", "auto-direction"].forEach((id) => {
+      $(id).addEventListener("input", () => { commuteDirty = true; });
+      $(id).addEventListener("change", () => { commuteDirty = true; });
+    });
+    $("save-auto-switch").addEventListener("click", () => {
+      const start = $("auto-start").value;
+      const end = $("auto-end").value;
+      if (!start || !end) {
+        showMessage("시작 시각과 종료 시각을 모두 선택해 주세요.", "error");
+        return;
+      }
+      commuteDirty = false;
+      sendCommand({
+        action: "commute-auto",
+        enabled: $("auto-switch-enabled").checked,
+        start,
+        end,
+        weekdaysOnly: $("auto-weekdays").value === "1",
+        direction: Number($("auto-direction").value),
+      }, "시간대별 자동 방면 전환 설정을 저장했습니다.");
+    });
+
+    ["train-alert-enabled", "train-alert-threshold"].forEach((id) => {
+      $(id).addEventListener("change", () => { alertDirty = true; });
+    });
+    $("save-train-alert").addEventListener("click", () => {
+      alertDirty = false;
+      sendCommand({
+        action: "train-alert",
+        enabled: $("train-alert-enabled").checked,
+        threshold: Number($("train-alert-threshold").value),
+      }, "외출 열차 접근 출발 알림 설정을 저장했습니다.");
+    });
+
+    $("wifi-connect").addEventListener("click", () => {
+      const ssid = $("wifi-ssid-input").value.trim();
+      const password = $("wifi-pass-input").value;
+      if (!ssid) {
+        showMessage("연결할 와이파이 이름(SSID)을 입력해 주세요.", "error");
+        return;
+      }
+      sendCommand({ action: "wifi-connect", ssid, password }, `${ssid} 와이파이를 저장하고 연결을 시도합니다.`);
+    });
+
+    $("wifi-save").addEventListener("click", () => {
+      const ssid = $("wifi-ssid-input").value.trim();
+      const password = $("wifi-pass-input").value;
+      if (!ssid) {
+        showMessage("저장할 와이파이 이름(SSID)을 입력해 주세요.", "error");
+        return;
+      }
+      sendCommand({ action: "wifi-save", ssid, password }, `${ssid} 와이파이를 기기에 저장했습니다.`);
+    });
+
+    $("wifi-disconnect").addEventListener("click", () => {
+      if (!confirm("현재 Wi-Fi 연결을 취소하고 AP 설정 모드로 전환할까요?")) {
+        return;
+      }
+      sendCommand({ action: "wifi-disconnect" }, "Wi-Fi 연결을 취소했습니다. AP 모드로 재부팅됩니다.");
+    });
+
+    const savedTheme = localStorage.getItem("watch-theme");
+    if (savedTheme === "light") document.documentElement.dataset.theme = "light";
+    $("theme-toggle").addEventListener("click", () => {
+      const light = document.documentElement.dataset.theme !== "light";
+      document.documentElement.dataset.theme = light ? "light" : "dark";
+      localStorage.setItem("watch-theme", light ? "light" : "dark");
+    });
+
+    const savedDeviceId = sessionStorage.getItem("watch-device-id");
+    const savedPin = sessionStorage.getItem("watch-device-pin");
+    if (savedDeviceId && savedPin) {
+      $("device-id").value = savedDeviceId;
+      $("pin").value = savedPin;
+      connect(savedDeviceId, savedPin);
+    }
+  </script>
+</body>
+</html>

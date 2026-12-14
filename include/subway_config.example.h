@@ -1,0 +1,4 @@
+#pragma once
+
+#define SEOUL_SUBWAY_API_KEY "PASTE_SEOUL_OPEN_DATA_API_KEY"
+#define SEOUL_SUBWAY_STATION_NAME "월계"
